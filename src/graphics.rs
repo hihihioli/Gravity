@@ -1,0 +1,241 @@
+use crate::cam::Camera;
+use crate::compute::ComputeResources;
+use std::path::Path;
+use std::sync::Arc;
+use egui_wgpu::ScreenDescriptor;
+use wgpu::BindingResource::{Sampler, TextureView};
+use wgpu::wgt::PollType;
+use wgpu::{BindGroupDescriptor, BindGroupEntry, Color, CommandEncoderDescriptor, ComputePassDescriptor, CurrentSurfaceTexture::{Lost, Occluded, Outdated, Suboptimal, Success, Timeout, Validation}, Device, DeviceDescriptor, Extent3d, Features, Instance, LoadOp, Operations, PresentMode, Queue, RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface, SurfaceConfiguration, TexelCopyBufferInfo, TexelCopyTextureInfo, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureViewDescriptor};
+use winit::dpi::PhysicalSize;
+use winit::window::Window;
+use crate::egui_resources::EguiResources;
+use crate::shaderpass::ShaderResources;
+
+pub struct GpuState {
+    // This is controlled by wgpu
+    pub window: Arc<Window>,
+    size: PhysicalSize<u32>,
+
+    instance: Instance,
+    surface: Surface<'static>,
+
+    device: Device,
+    queue: Queue,
+
+    config: SurfaceConfiguration,
+
+    compute_resources: ComputeResources,
+    shader_resources: ShaderResources,
+
+    pub camera: Camera,
+
+    pub egui_resources: EguiResources,
+}
+
+impl GpuState {
+    pub async fn new(window: Arc<Window>) -> Self {
+        // initialize everything
+        let size = window.inner_size();
+
+        println!("{size:?}");
+        let instance = Instance::default(); // this interfaces into wgpu. everything stems from here
+
+        // surface is created by wgpu using our winit window
+        let surface = instance.create_surface(window.clone()).unwrap(); // this is what we render to
+
+        let adapter = instance
+            .request_adapter(&RequestAdapterOptions {
+                compatible_surface: Some(&surface), // make sure the chosen gpu is compatible with our window
+                ..Default::default()
+            })
+            .await
+            .unwrap(); // this represents the underlying gpu and driver
+        let mut limits = adapter.limits();
+        limits.max_texture_dimension_2d = 16384;
+
+        let (device, queue) = adapter
+            .request_device(&DeviceDescriptor {
+                label: None,
+                required_features: Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
+                required_limits: limits,
+                experimental_features: Default::default(),
+                memory_hints: Default::default(),
+                trace: Default::default(),
+            })
+            .await
+            .unwrap(); // a connection to the gpu and what we submit commands to
+        let mut config = surface
+            .get_default_config(&adapter, size.width, size.height)
+            .unwrap(); // get the config
+        config.present_mode = PresentMode::Fifo;
+        println!("{:?}", config.format);
+
+        println!("Adapter info {:?}", adapter.get_info());
+
+        surface.configure(&device, &config);
+
+        let camera = Camera::new();
+        let compute_resources =
+            ComputeResources::new(&device);
+        let shader_resources = ShaderResources::new(&device, config.format);
+
+        let egui_resources = EguiResources::new(window.clone(),&device,config.format);
+
+        Self {
+            window,
+            size,
+            instance,
+            surface,
+            device,
+            queue,
+            config,
+            compute_resources,
+            shader_resources,
+            camera,
+            egui_resources,
+        }
+    }
+
+    pub fn configure_surface(&self) {
+        self.surface.configure(&self.device, &self.config);
+    }
+
+    pub fn resize(&mut self, new_size: PhysicalSize<u32>) {
+        let size = PhysicalSize::new(new_size.width.max(1), new_size.height.max(1));
+        self.config.width = size.width;
+        self.config.height = size.height;
+        self.size = size;
+
+        self.configure_surface(); //reconfigure the surface with the new dimensions
+        self.window.request_redraw();
+    }
+
+    pub fn render(&mut self) {
+        let frame = match self.surface.get_current_texture() {
+            Success(frame) => frame,      //the frame
+            Timeout | Occluded => return, // try again later
+            Suboptimal(frame) => {
+                // reconfigure surface
+                drop(frame);
+                self.configure_surface();
+                return;
+            }
+            Outdated => {
+                self.configure_surface();
+                return;
+            } // reconfigure the surface
+            Lost => {
+                // recreate the surface
+                self.surface = self.instance.create_surface(self.window.clone()).unwrap();
+                self.configure_surface();
+                return;
+            }
+            Validation => {
+                panic!("Surface validation error")
+            }
+        };
+
+        self.compute_resources.update_uniform_buffer(&self.queue);
+
+        let frame_view = frame.texture.create_view(&TextureViewDescriptor::default());
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor { label: None });
+
+        {
+            let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor {
+                label: Some("Ray Tracing Pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.compute_resources.pipeline);
+            cpass.set_bind_group(0, &self.compute_resources.uniform_bind_group, &[]);
+
+            cpass.dispatch_workgroups(1, 1, 1);
+        }
+
+        {
+            let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Blit Render Pass"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &frame_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Store
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+
+            rpass.set_pipeline(&self.shader_resources.pipeline);
+            rpass.set_bind_group(0, &self.shader_resources.bind_group, &[]);
+
+            rpass.draw(0..3, 0..1)
+        }
+
+        //render egui stuffs
+        let raw_input = self.egui_resources.state.take_egui_input(&self.window);
+        let mut full_output = self.egui_resources.context.run_ui(raw_input, |ui| {
+            egui::Window::new("Test")
+                .default_pos([16.0, 16.0])
+                .default_size([200.0, 100.0])
+                .show(ui.ctx(), |ui| {
+                    ui.label("Test");
+                });
+        });
+        self.egui_resources.state.handle_platform_output(&self.window, full_output.platform_output);
+        let triangles = self.egui_resources.context.tessellate(full_output.shapes,full_output.pixels_per_point);
+
+        for (id, deltas) in full_output.textures_delta.set.drain() {
+            for delta in deltas {
+                self.egui_resources.renderer.update_texture(&self.device, &self.queue, id, &delta);
+            }
+        }
+
+        let screen_descriptor = ScreenDescriptor {
+            size_in_pixels: [self.config.width,self.config.height],
+            pixels_per_point: full_output.pixels_per_point,
+        };
+        
+        self.egui_resources.renderer.update_buffers(
+            &self.device, &self.queue, &mut encoder, &triangles, &screen_descriptor
+        );
+
+        {
+            let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Egui Pass"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &frame_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Load,
+                        store: StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+
+            self.egui_resources.renderer.render(&mut rpass.forget_lifetime(), &triangles, &screen_descriptor);
+        }
+
+        self.queue.submit(Some(encoder.finish()));
+
+        for id in &full_output.textures_delta.free {
+            self.egui_resources.renderer.free_texture(id);
+        }
+
+        self.window.pre_present_notify();
+        self.queue.present(frame);
+
+        self.compute_resources.shader_params.increment_frame_count();
+    }
+}
