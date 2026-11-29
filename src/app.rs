@@ -1,10 +1,10 @@
 use crate::graphics::GpuState;
 use crate::input::Input;
+use glam::Vec2;
 use std::sync::Arc;
 use std::time::Instant;
-use glam::Vec2;
-use winit::event::{DeviceEvent, DeviceId, KeyEvent};
-use winit::window::{CursorGrabMode, Fullscreen};
+use winit::event::{KeyEvent, MouseScrollDelta};
+use winit::window::Fullscreen;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent::{self, CloseRequested, RedrawRequested, Resized},
@@ -58,10 +58,15 @@ impl ApplicationHandler for App {
         _window_id: WindowId,
         event: WindowEvent,
     ) {
-        let Some(gpu) =self.gpu.as_mut() else { return;};
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
 
         //egui stuff
-        let response = gpu.egui_resources.state.on_window_event(&gpu.window, &event);
+        let response = gpu
+            .egui_resources
+            .state
+            .on_window_event(&gpu.window, &event);
         if response.consumed {
             return;
         }
@@ -89,10 +94,10 @@ impl ApplicationHandler for App {
 
                 self.instant = Instant::now();
 
-                self.input
-                    .update_camera(&mut gpu.camera, dt.as_secs_f32());
+                self.input.update_camera(&mut gpu.camera);
 
-                gpu.render();
+                gpu.render(dt.as_secs_f32());
+                self.input.reset();
             }
             WindowEvent::KeyboardInput {
                 event:
@@ -103,33 +108,39 @@ impl ApplicationHandler for App {
                     },
                 ..
             } => self.input.handle_key_press(key, pressed),
-            WindowEvent::MouseInput { device_id: _, state, button } => {
+            WindowEvent::MouseInput {
+                device_id: _,
+                state,
+                button,
+            } => {
                 self.input.handle_mouse_press(state, button);
             }
-            WindowEvent::CursorMoved {device_id: _, position} => {
-                self.input.mouse_position = Vec2::new(position.x as f32,position.y as f32);
+            WindowEvent::CursorMoved {
+                device_id: _,
+                position,
+            } => {
+                let new_position= Vec2::new(position.x as f32, position.y as f32);
+                let delta = new_position - self.input.mouse_position;
+                self.input.mouse_delta += delta;
+                self.input.mouse_position = new_position;
+            }
+            WindowEvent::MouseWheel {
+                device_id: _,
+                delta,
+                phase: _,
+            } => {
+                match delta {
+                    MouseScrollDelta::LineDelta(_, y) => {
+                        self.input.zoom_delta += y * 0.0001;
+                    }
+                    MouseScrollDelta::PixelDelta(pos) => {
+                        self.input.zoom_delta += pos.y as f32 * 0.001;
+                    }
+                }
             }
             _ => {}
         }
     }
-
-    /*
-    fn device_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        device_id: DeviceId,
-        event: DeviceEvent,
-    ) {
-        match event {
-            DeviceEvent::MouseMotion { delta } => {
-                self.input.mouse_delta.0 += delta.0;
-                self.input.mouse_delta.1 += delta.1;
-            }
-            _ => {}
-        }
-    }
-    */
-
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Some(gpu) = &self.gpu {

@@ -1,10 +1,12 @@
 mod app;
+mod body;
 mod cam;
+mod circles;
 mod compute;
+mod egui_resources;
 mod graphics;
 mod input;
 mod shaderpass;
-mod egui_resources;
 
 use app::App;
 use winit::event_loop::{ControlFlow, EventLoop};

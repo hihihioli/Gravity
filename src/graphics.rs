@@ -1,15 +1,21 @@
 use crate::cam::Camera;
 use crate::compute::ComputeResources;
-use std::path::Path;
-use std::sync::Arc;
-use egui_wgpu::ScreenDescriptor;
-use wgpu::BindingResource::{Sampler, TextureView};
-use wgpu::wgt::PollType;
-use wgpu::{BindGroupDescriptor, BindGroupEntry, Color, CommandEncoderDescriptor, ComputePassDescriptor, CurrentSurfaceTexture::{Lost, Occluded, Outdated, Suboptimal, Success, Timeout, Validation}, Device, DeviceDescriptor, Extent3d, Features, Instance, LoadOp, Operations, PresentMode, Queue, RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface, SurfaceConfiguration, TexelCopyBufferInfo, TexelCopyTextureInfo, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureViewDescriptor};
-use winit::dpi::PhysicalSize;
-use winit::window::Window;
 use crate::egui_resources::EguiResources;
 use crate::shaderpass::ShaderResources;
+use egui_wgpu::ScreenDescriptor;
+use std::sync::Arc;
+use glam::Vec2;
+use wgpu::{
+    Color, CommandEncoderDescriptor, ComputePassDescriptor,
+    CurrentSurfaceTexture::{Lost, Occluded, Outdated, Suboptimal, Success, Timeout, Validation},
+    Device, DeviceDescriptor, Features, Instance, LoadOp, Operations, PresentMode, Queue,
+    RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface,
+    SurfaceConfiguration, TextureViewDescriptor,
+};
+use winit::dpi::PhysicalSize;
+use winit::window::Window;
+
+const NUM_CIRCLES: u32 = 2;
 
 pub struct GpuState {
     // This is controlled by wgpu
@@ -74,12 +80,17 @@ impl GpuState {
 
         surface.configure(&device, &config);
 
-        let camera = Camera::new();
-        let compute_resources =
-            ComputeResources::new(&device);
-        let shader_resources = ShaderResources::new(&device, config.format);
+        let camera = Camera::new(Vec2::new(size.width as f32,size.height as f32));
+        let compute_resources = ComputeResources::new(&device, NUM_CIRCLES);
+        let shader_resources = ShaderResources::new(
+            &device,
+            config.format,
+            &compute_resources.circle_buffer,
+            &camera,
+            size,
+        );
 
-        let egui_resources = EguiResources::new(window.clone(),&device,config.format);
+        let egui_resources = EguiResources::new(window.clone(), &device, config.format);
 
         Self {
             window,
@@ -105,12 +116,14 @@ impl GpuState {
         self.config.width = size.width;
         self.config.height = size.height;
         self.size = size;
+        self.camera.size = Vec2::new(size.width as f32,size.height as f32);
+        self.shader_resources.uniforms.update(&self.camera, size);
 
         self.configure_surface(); //reconfigure the surface with the new dimensions
         self.window.request_redraw();
     }
 
-    pub fn render(&mut self) {
+    pub fn render(&mut self, dt: f32) {
         let frame = match self.surface.get_current_texture() {
             Success(frame) => frame,      //the frame
             Timeout | Occluded => return, // try again later
@@ -135,7 +148,10 @@ impl GpuState {
             }
         };
 
+        //Update some buffers
         self.compute_resources.update_uniform_buffer(&self.queue);
+        self.shader_resources.uniforms.update(&self.camera,self.size);
+        self.shader_resources.update_uniform_buffer(&self.queue);
 
         let frame_view = frame.texture.create_view(&TextureViewDescriptor::default());
 
@@ -150,20 +166,21 @@ impl GpuState {
             });
             cpass.set_pipeline(&self.compute_resources.pipeline);
             cpass.set_bind_group(0, &self.compute_resources.uniform_bind_group, &[]);
+            cpass.set_bind_group(1, &self.compute_resources.body_bind_group, &[]);
 
-            cpass.dispatch_workgroups(1, 1, 1);
+            cpass.dispatch_workgroups(NUM_CIRCLES, 1, 1);
         }
 
         {
             let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("Blit Render Pass"),
+                label: Some("Render Pass"),
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &frame_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
-                        store: StoreOp::Store
+                        store: StoreOp::Store,
                     },
                 })],
                 depth_stencil_attachment: None,
@@ -175,39 +192,61 @@ impl GpuState {
             rpass.set_pipeline(&self.shader_resources.pipeline);
             rpass.set_bind_group(0, &self.shader_resources.bind_group, &[]);
 
-            rpass.draw(0..3, 0..1)
+            rpass.draw(0..6, 0..NUM_CIRCLES)
         }
 
         //render egui stuffs
         let raw_input = self.egui_resources.state.take_egui_input(&self.window);
         let mut full_output = self.egui_resources.context.run_ui(raw_input, |ui| {
-            egui::Window::new("Test")
+            egui::Window::new(format!("{:.2} FPS",1.0/dt))
+                .id(egui::Id::unique("window1"))
                 .default_pos([16.0, 16.0])
                 .default_size([200.0, 100.0])
                 .show(ui.ctx(), |ui| {
-                    ui.label("Test");
+                    ui.set_max_width(ui.available_width());
+
+                    ui.scope( |ui| {
+                        ui.label("Zoom");
+                        let spacing = ui.spacing();
+                        let value_box_width = spacing.interact_size.x.max(100.0);
+                        ui.spacing_mut().slider_width =
+                            (ui.available_width() - value_box_width - spacing.item_spacing.x).max(0.0);
+
+                        ui.add(egui::Slider::new(&mut self.camera.zoom, 0.1..=32000.0))
+                    });
                 });
         });
-        self.egui_resources.state.handle_platform_output(&self.window, full_output.platform_output);
-        let triangles = self.egui_resources.context.tessellate(full_output.shapes,full_output.pixels_per_point);
+        self.egui_resources
+            .state
+            .handle_platform_output(&self.window, full_output.platform_output);
+        let triangles = self
+            .egui_resources
+            .context
+            .tessellate(full_output.shapes, full_output.pixels_per_point);
 
         for (id, deltas) in full_output.textures_delta.set.drain() {
             for delta in deltas {
-                self.egui_resources.renderer.update_texture(&self.device, &self.queue, id, &delta);
+                self.egui_resources
+                    .renderer
+                    .update_texture(&self.device, &self.queue, id, &delta);
             }
         }
 
         let screen_descriptor = ScreenDescriptor {
-            size_in_pixels: [self.config.width,self.config.height],
+            size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point: full_output.pixels_per_point,
         };
-        
+
         self.egui_resources.renderer.update_buffers(
-            &self.device, &self.queue, &mut encoder, &triangles, &screen_descriptor
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &triangles,
+            &screen_descriptor,
         );
 
         {
-            let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+            let rpass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Egui Pass"),
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &frame_view,
@@ -224,7 +263,11 @@ impl GpuState {
                 multiview_mask: None,
             });
 
-            self.egui_resources.renderer.render(&mut rpass.forget_lifetime(), &triangles, &screen_descriptor);
+            self.egui_resources.renderer.render(
+                &mut rpass.forget_lifetime(),
+                &triangles,
+                &screen_descriptor,
+            );
         }
 
         self.queue.submit(Some(encoder.finish()));
