@@ -131,7 +131,7 @@ impl ApplicationHandler for App {
             } => {
                 match delta {
                     MouseScrollDelta::LineDelta(_, y) => {
-                        self.input.zoom_delta += y * 0.0001;
+                        self.input.zoom_delta += y * 0.05;
                     }
                     MouseScrollDelta::PixelDelta(pos) => {
                         self.input.zoom_delta += pos.y as f32 * 0.001;

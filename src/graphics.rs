@@ -212,7 +212,7 @@ impl GpuState {
                         ui.spacing_mut().slider_width =
                             (ui.available_width() - value_box_width - spacing.item_spacing.x).max(0.0);
 
-                        ui.add(egui::Slider::new(&mut self.camera.zoom, 0.1..=32000.0))
+                        ui.add(egui::Slider::new(&mut self.camera.zoom, 2.0..=32000.0))
                     });
                 });
         });

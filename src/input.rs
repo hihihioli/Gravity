@@ -31,6 +31,7 @@ impl Input {
         if self.zoom_delta != 0.0 {
             let prev = camera.physical_to_world(&self.mouse_position);
             camera.zoom *= self.zoom_delta.exp();
+            camera.zoom = camera.zoom.clamp(2.0, 32000.0);
             let new = camera.physical_to_world(&self.mouse_position);
             camera.center += prev - new;
         }
