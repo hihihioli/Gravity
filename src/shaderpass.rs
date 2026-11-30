@@ -1,7 +1,12 @@
 use crate::cam::Camera;
 use bytemuck::{Pod, Zeroable, cast_slice};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
-use wgpu::{include_wgsl, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferUsages, Device, FragmentState, PipelineLayoutDescriptor, Queue, RenderPipeline, RenderPipelineDescriptor, ShaderStages, TextureFormat, VertexState};
+use wgpu::{
+    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferUsages, Device,
+    FragmentState, PipelineLayoutDescriptor, Queue, RenderPipeline, RenderPipelineDescriptor,
+    ShaderStages, TextureFormat, VertexState, include_wgsl,
+};
 use winit::dpi::PhysicalSize;
 
 pub struct ShaderResources {
@@ -112,12 +117,9 @@ impl ShaderResources {
     }
 
     pub fn update_uniform_buffer(&mut self, queue: &Queue) {
-        queue.write_buffer(
-            &self.uniforms_buffer,
-            0,
-            cast_slice(&[self.uniforms]),
-        )
-    }}
+        queue.write_buffer(&self.uniforms_buffer, 0, cast_slice(&[self.uniforms]))
+    }
+}
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Pod, Zeroable)]

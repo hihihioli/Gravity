@@ -25,7 +25,8 @@ impl Input {
 
     pub fn update_camera(&mut self, camera: &mut Camera) {
         if self.mouse_down {
-            camera.center -= camera.physical_to_world(&self.mouse_delta) - camera.physical_to_world(&Vec2::ZERO);
+            camera.center -=
+                camera.physical_to_world(&self.mouse_delta) - camera.physical_to_world(&Vec2::ZERO);
         }
 
         if self.zoom_delta != 0.0 {

@@ -11,6 +11,7 @@ use winit::{
     event_loop::ActiveEventLoop,
     window::{WindowAttributes, WindowId},
 };
+use crate::PHYSICS_STEP;
 
 pub struct App {
     // This is controlled by winit
@@ -20,6 +21,8 @@ pub struct App {
     avg_fps: f64,
     num: u64,
     display_time: f64,
+    accumulator: f32,
+    timescale: f32,
 }
 
 impl App {
@@ -31,6 +34,8 @@ impl App {
             avg_fps: 0.0,
             num: 0,
             display_time: 0.0,
+            accumulator: 0.0,
+            timescale: 1.0,
         }
     }
 }
@@ -50,6 +55,7 @@ impl ApplicationHandler for App {
         let gpu = pollster::block_on(GpuState::new(window));
 
         self.gpu = Some(gpu);
+        self.instant = Instant::now();
     }
 
     fn window_event(
@@ -77,8 +83,9 @@ impl ApplicationHandler for App {
                 event_loop.exit();
             }
             RedrawRequested => {
-                let dt = self.instant.elapsed();
-                let frame_time = dt.as_secs_f64() * 1000.0;
+                let elapsed = self.instant.elapsed();
+
+                let frame_time = elapsed.as_secs_f64() * 1000.0;
                 if frame_time != 0.0 {
                     self.avg_fps = self.avg_fps * (self.num as f64 / (self.num as f64 + 1.0));
                     self.avg_fps += frame_time / (self.num as f64 + 1.0);
@@ -91,12 +98,15 @@ impl ApplicationHandler for App {
                     self.num = 0;
                 }
                 self.display_time -= frame_time;
-
                 self.instant = Instant::now();
 
                 self.input.update_camera(&mut gpu.camera);
 
-                gpu.render(dt.as_secs_f32());
+                let dt = elapsed.as_secs_f32().min(0.2);
+                self.accumulator += dt * self.timescale;
+                let num_computations = (self.accumulator/PHYSICS_STEP).trunc() as i32;
+                self.accumulator -= num_computations as f32 * PHYSICS_STEP;
+                gpu.render(num_computations, &mut self.timescale, elapsed.as_secs_f32());
                 self.input.reset();
             }
             WindowEvent::KeyboardInput {
@@ -119,7 +129,7 @@ impl ApplicationHandler for App {
                 device_id: _,
                 position,
             } => {
-                let new_position= Vec2::new(position.x as f32, position.y as f32);
+                let new_position = Vec2::new(position.x as f32, position.y as f32);
                 let delta = new_position - self.input.mouse_position;
                 self.input.mouse_delta += delta;
                 self.input.mouse_position = new_position;
@@ -137,7 +147,7 @@ impl ApplicationHandler for App {
                         self.input.zoom_delta += pos.y as f32 * 0.001;
                     }
                 }
-            }
+            },
             _ => {}
         }
     }

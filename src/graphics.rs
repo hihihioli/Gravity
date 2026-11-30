@@ -3,8 +3,8 @@ use crate::compute::ComputeResources;
 use crate::egui_resources::EguiResources;
 use crate::shaderpass::ShaderResources;
 use egui_wgpu::ScreenDescriptor;
-use std::sync::Arc;
 use glam::Vec2;
+use std::sync::Arc;
 use wgpu::{
     Color, CommandEncoderDescriptor, ComputePassDescriptor,
     CurrentSurfaceTexture::{Lost, Occluded, Outdated, Suboptimal, Success, Timeout, Validation},
@@ -14,8 +14,9 @@ use wgpu::{
 };
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
+use crate::PHYSICS_STEP;
 
-const NUM_CIRCLES: u32 = 2;
+const NUM_BODIES: u32 = 601;
 
 pub struct GpuState {
     // This is controlled by wgpu
@@ -80,8 +81,8 @@ impl GpuState {
 
         surface.configure(&device, &config);
 
-        let camera = Camera::new(Vec2::new(size.width as f32,size.height as f32));
-        let compute_resources = ComputeResources::new(&device, NUM_CIRCLES);
+        let camera = Camera::new(Vec2::new(size.width as f32, size.height as f32));
+        let compute_resources = ComputeResources::new(&device, NUM_BODIES);
         let shader_resources = ShaderResources::new(
             &device,
             config.format,
@@ -116,14 +117,14 @@ impl GpuState {
         self.config.width = size.width;
         self.config.height = size.height;
         self.size = size;
-        self.camera.size = Vec2::new(size.width as f32,size.height as f32);
+        self.camera.size = Vec2::new(size.width as f32, size.height as f32);
         self.shader_resources.uniforms.update(&self.camera, size);
 
         self.configure_surface(); //reconfigure the surface with the new dimensions
         self.window.request_redraw();
     }
 
-    pub fn render(&mut self, dt: f32) {
+    pub fn render(&mut self, num_computations: i32, timescale: &mut f32, frame_dt: f32) {
         let frame = match self.surface.get_current_texture() {
             Success(frame) => frame,      //the frame
             Timeout | Occluded => return, // try again later
@@ -149,8 +150,11 @@ impl GpuState {
         };
 
         //Update some buffers
+        self.compute_resources.shader_params.update_dt(PHYSICS_STEP * num_computations.signum() as f32);
         self.compute_resources.update_uniform_buffer(&self.queue);
-        self.shader_resources.uniforms.update(&self.camera,self.size);
+        self.shader_resources
+            .uniforms
+            .update(&self.camera, self.size);
         self.shader_resources.update_uniform_buffer(&self.queue);
 
         let frame_view = frame.texture.create_view(&TextureViewDescriptor::default());
@@ -164,13 +168,18 @@ impl GpuState {
                 label: Some("Ray Tracing Pass"),
                 timestamp_writes: None,
             });
-            cpass.set_pipeline(&self.compute_resources.pipeline);
             cpass.set_bind_group(0, &self.compute_resources.uniform_bind_group, &[]);
             cpass.set_bind_group(1, &self.compute_resources.body_bind_group, &[]);
 
-            cpass.dispatch_workgroups(NUM_CIRCLES, 1, 1);
+            //loop here for multiple substeps
+             for _ in 0..num_computations.unsigned_abs() {
+                cpass.set_pipeline(&self.compute_resources.position_pipeline);
+                cpass.dispatch_workgroups(NUM_BODIES, 1, 1);
+                cpass.set_pipeline(&self.compute_resources.gravity_pipeline);
+                cpass.dispatch_workgroups(NUM_BODIES, 1, 1);
+                self.compute_resources.shader_params.increment_frame_count();
+            }
         }
-
         {
             let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Render Pass"),
@@ -192,27 +201,38 @@ impl GpuState {
             rpass.set_pipeline(&self.shader_resources.pipeline);
             rpass.set_bind_group(0, &self.shader_resources.bind_group, &[]);
 
-            rpass.draw(0..6, 0..NUM_CIRCLES)
+            rpass.draw(0..6, 0..NUM_BODIES)
         }
 
         //render egui stuffs
         let raw_input = self.egui_resources.state.take_egui_input(&self.window);
         let mut full_output = self.egui_resources.context.run_ui(raw_input, |ui| {
-            egui::Window::new(format!("{:.2} FPS",1.0/dt))
+            egui::Window::new(format!("{:.2} FPS", 1.0 / frame_dt))
                 .id(egui::Id::unique("window1"))
                 .default_pos([16.0, 16.0])
-                .default_size([200.0, 100.0])
+                .default_size([400.0, 300.0])
                 .show(ui.ctx(), |ui| {
                     ui.set_max_width(ui.available_width());
 
-                    ui.scope( |ui| {
+                    ui.scope(|ui| {
                         ui.label("Zoom");
                         let spacing = ui.spacing();
                         let value_box_width = spacing.interact_size.x.max(100.0);
                         ui.spacing_mut().slider_width =
-                            (ui.available_width() - value_box_width - spacing.item_spacing.x).max(0.0);
+                            (ui.available_width() - value_box_width - spacing.item_spacing.x)
+                                .max(0.0);
 
                         ui.add(egui::Slider::new(&mut self.camera.zoom, 2.0..=32000.0))
+                    });
+                    ui.scope(|ui| {
+                        ui.label("Timescale");
+                        let spacing = ui.spacing();
+                        let value_box_width = spacing.interact_size.x.max(100.0);
+                        ui.spacing_mut().slider_width =
+                            (ui.available_width() - value_box_width - spacing.item_spacing.x)
+                                .max(0.0);
+
+                        ui.add(egui::Slider::new(timescale, -50.0..=50.0))
                     });
                 });
         });
@@ -278,7 +298,5 @@ impl GpuState {
 
         self.window.pre_present_notify();
         self.queue.present(frame);
-
-        self.compute_resources.shader_params.increment_frame_count();
     }
 }
