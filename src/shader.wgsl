@@ -1,5 +1,6 @@
 struct Circle {
     position: vec2f,
+    old_position: vec2f,
     radius: f32,
     color: u32,
 }
@@ -8,6 +9,7 @@ struct Uniforms {
     dimensions: vec2f,
     cam_center: vec2f,
     cam_zoom: f32,
+    alpha: f32,
 }
 
 @group(0) @binding(0) var<storage, read> circles: array<Circle>;
@@ -26,7 +28,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) in
     let radius: f32 = circle.radius;
 
     let offset = VERTICES[vertex_index] * radius;
-    let world = circle.position + offset;
+    let world = mix(circle.old_position, circle.position, uniforms.alpha) + offset;
     let ndc: vec2f = world_to_ndc(world, uniforms.cam_center, uniforms.cam_zoom, uniforms.dimensions);
 
     var out: VertexOutput;

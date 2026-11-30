@@ -24,6 +24,10 @@ ParameterBlock<Bodies> bodies;
 [shader("compute")]
 [numthreads(1)]
 void update_position(uint3 threadId: SV_DispatchThreadID) {
+     Circle circle = bodies.circles[threadId.x];
+     circle.old_position = bodies.positions[threadId.x];
+     bodies.circles[threadId.x] = circle;
+
      bodies.positions[threadId.x] +=
         bodies.velocities[threadId.x] * scene.uniforms.dt +
         0.5 * bodies.accelerations[threadId.x] * scene.uniforms.dt * scene.uniforms.dt;
@@ -63,6 +67,7 @@ void update_acceleration(uint3 threadId: SV_DispatchThreadID) {
 
 struct Circle {
     float2 position;
+    float2 old_position;
     float radius;
     uint color;
 }

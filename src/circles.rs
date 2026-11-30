@@ -7,8 +7,10 @@ use wgpu::{Buffer, BufferUsages};
 #[derive(Debug, Copy, Clone, Pod, Zeroable)]
 pub struct Circle {
     position: [f32; 2],
+    old_position: [f32;2],
     radius: f32,
     color: u32,
+    _padding: [u32;2],
 }
 
 impl Circle {

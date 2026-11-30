@@ -118,13 +118,13 @@ impl GpuState {
         self.config.height = size.height;
         self.size = size;
         self.camera.size = Vec2::new(size.width as f32, size.height as f32);
-        self.shader_resources.uniforms.update(&self.camera, size);
+        self.shader_resources.uniforms.update(&self.camera, size, 0.0);
 
         self.configure_surface(); //reconfigure the surface with the new dimensions
         self.window.request_redraw();
     }
 
-    pub fn render(&mut self, num_computations: i32, timescale: &mut f32, frame_dt: f32) {
+    pub fn render(&mut self, num_computations: i32, timescale: &mut f32, frame_dt: f32, alpha: f32) {
         let frame = match self.surface.get_current_texture() {
             Success(frame) => frame,      //the frame
             Timeout | Occluded => return, // try again later
@@ -154,7 +154,7 @@ impl GpuState {
         self.compute_resources.update_uniform_buffer(&self.queue);
         self.shader_resources
             .uniforms
-            .update(&self.camera, self.size);
+            .update(&self.camera, self.size, alpha);
         self.shader_resources.update_uniform_buffer(&self.queue);
 
         let frame_view = frame.texture.create_view(&TextureViewDescriptor::default());

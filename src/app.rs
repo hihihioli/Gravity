@@ -106,7 +106,7 @@ impl ApplicationHandler for App {
                 self.accumulator += dt * self.timescale;
                 let num_computations = (self.accumulator/PHYSICS_STEP).trunc() as i32;
                 self.accumulator -= num_computations as f32 * PHYSICS_STEP;
-                gpu.render(num_computations, &mut self.timescale, elapsed.as_secs_f32());
+                gpu.render(num_computations, &mut self.timescale, elapsed.as_secs_f32(), self.accumulator.abs() / PHYSICS_STEP);
                 self.input.reset();
             }
             WindowEvent::KeyboardInput {

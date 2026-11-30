@@ -127,7 +127,8 @@ pub struct Uniforms {
     dimensions: [f32; 2],
     cam_center: [f32; 2],
     cam_zoom: f32,
-    _padding: [u32; 3],
+    alpha: f32,
+    _padding: [u32; 2],
 }
 
 impl Uniforms {
@@ -136,13 +137,15 @@ impl Uniforms {
             dimensions,
             cam_center: cam.center.into(),
             cam_zoom: cam.zoom,
-            _padding: [0, 0, 0],
+            alpha: 0.0,
+            _padding: [0, 0],
         }
     }
 
-    pub fn update(&mut self, cam: &Camera, dimensions: PhysicalSize<u32>) {
+    pub fn update(&mut self, cam: &Camera, dimensions: PhysicalSize<u32>, alpha: f32) {
         self.cam_center = cam.center.into();
         self.cam_zoom = cam.zoom;
         self.dimensions = dimensions.into();
+        self.alpha = alpha;
     }
 }
