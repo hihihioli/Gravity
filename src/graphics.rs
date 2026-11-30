@@ -174,9 +174,9 @@ impl GpuState {
             //loop here for multiple substeps
              for _ in 0..num_computations.unsigned_abs() {
                 cpass.set_pipeline(&self.compute_resources.position_pipeline);
-                cpass.dispatch_workgroups(NUM_BODIES, 1, 1);
+                cpass.dispatch_workgroups(NUM_BODIES.div_ceil(128), 1, 1);
                 cpass.set_pipeline(&self.compute_resources.gravity_pipeline);
-                cpass.dispatch_workgroups(NUM_BODIES, 1, 1);
+                cpass.dispatch_workgroups(NUM_BODIES.div_ceil(128), 1, 1);
                 self.compute_resources.shader_params.increment_frame_count();
             }
         }

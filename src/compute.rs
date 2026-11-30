@@ -9,6 +9,7 @@ use wgpu::{
     ComputePipeline, ComputePipelineDescriptor, Device, PipelineLayoutDescriptor, Queue,
     ShaderStages, include_spirv,
 };
+use crate::EPSILON;
 
 pub struct ComputeResources {
     pub gravity_pipeline: ComputePipeline,
@@ -227,6 +228,7 @@ pub struct ShaderParams {
     pub frame_count: u32,
     dt: f32,
     num_bodies: u32,
+    epsilon_squared: f32,
 }
 
 impl ShaderParams {
@@ -235,6 +237,7 @@ impl ShaderParams {
             frame_count: 0,
             dt: 0.0,
             num_bodies,
+            epsilon_squared: EPSILON*EPSILON,
         }
     }
 

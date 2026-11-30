@@ -42,7 +42,7 @@ impl Bodies {
         let r_max = 5.0f32;
 
         let mut rng = rand::rng();
-        for i in 0..num_bodies - 1 {
+        for _ in 0..num_bodies - 1 {
             let theta = rng.random_range(0.0..2.0 * PI);
             let u = rng.random_range(0.0..1.0);
 

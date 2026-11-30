@@ -16,14 +16,19 @@ struct Uniforms {
     uint frame_count;
     float dt;
     uint num_bodies;
+    float epsilon_squared;
 }
 
 ParameterBlock<Scene> scene;
 ParameterBlock<Bodies> bodies;
 
 [shader("compute")]
-[numthreads(1)]
+[numthreads(128)]
 void update_position(uint3 threadId: SV_DispatchThreadID) {
+    if (threadId.x >= scene.uniforms.num_bodies) {
+        return;
+    }
+
      Circle circle = bodies.circles[threadId.x];
      circle.old_position = bodies.positions[threadId.x];
      bodies.circles[threadId.x] = circle;
@@ -35,8 +40,11 @@ void update_position(uint3 threadId: SV_DispatchThreadID) {
 
 
 [shader("compute")]
-[numthreads(1)]
+[numthreads(128)]
 void update_acceleration(uint3 threadId: SV_DispatchThreadID) {
+    if (threadId.x >= scene.uniforms.num_bodies) {
+        return;
+    }
 
     //New positions have already been calculated
     float2 my_position = bodies.positions[threadId.x];
@@ -45,7 +53,7 @@ void update_acceleration(uint3 threadId: SV_DispatchThreadID) {
     float2 acceleration_sum = 0;
     for (int i = 0; i < scene.uniforms.num_bodies; i++) {
         float2 difference = bodies.positions[i] - my_position;
-        float inv_dist = rsqrt(dot(difference,difference)+0.0001);
+        float inv_dist = rsqrt(dot(difference,difference)+scene.uniforms.epsilon_squared);
         acceleration_sum += bodies.masses[i] * difference * inv_dist * inv_dist * inv_dist;
     }
 
