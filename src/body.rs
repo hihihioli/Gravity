@@ -33,16 +33,12 @@ pub struct Bodies {
 
 impl Bodies {
     pub fn start_data(num_bodies: u32) -> Self {
-        let mut start_data = vec![Body {
-            position: Vec2::new(0.0, 0.0),
-            color: Color::WHITE,
-            ..Default::default()
-        }];
-        let r_min = 1.0f32;
-        let r_max = 5.0f32;
+        let mut start_data = vec![];
+        let r_min = 0.0f32;
+        let r_max = 10.0f32;
 
         let mut rng = rand::rng();
-        for _ in 0..num_bodies - 1 {
+        for _ in 0..num_bodies {
             let theta = rng.random_range(0.0..2.0 * PI);
             let u = rng.random_range(0.0..1.0);
 
@@ -56,7 +52,7 @@ impl Bodies {
 
             start_data.push(
                 Body {
-                    mass: 0.01,
+                    mass: 3.00274e-5,
                     position,
                     velocity: Vec2::ZERO,
                     acceleration: Vec2::ZERO,
@@ -66,7 +62,7 @@ impl Bodies {
                         b: rng.random_range(0.2..0.7),
                         a: 1.0,
                     },
-                    radius: 0.1,
+                    radius: 0.01,
                 },
             );
         }
@@ -75,19 +71,17 @@ impl Bodies {
             bodies: start_data,
         };
 
-        start_bodies.update_accelerations();
 
-        let (star, others) = start_bodies.bodies.split_at_mut(1);
-        let star = &mut star[0];
-        for body in others {
-            let radial = body.position - star.position;
+        for body in &mut start_bodies.bodies {
+            let radial = body.position;
             let r = radial.length();
             let radial_unit = radial / r;
 
-            let relative_acceleration = body.acceleration - star.acceleration;
-            let inward_acceleration = -relative_acceleration.dot(radial_unit);
+            //let relative_acceleration = body.acceleration - star.acceleration;
+            //let inward_acceleration = -relative_acceleration.dot(radial_unit);
 
-            let speed = (r * inward_acceleration.max(0.0)).sqrt();
+            //let speed = (r * inward_acceleration.max(0.0)).sqrt();
+            let speed = (body.mass * num_bodies as f32 / r).sqrt() * r / r_max;
 
             let tangent = Vec2::new(-radial_unit.y, radial_unit.x);
 

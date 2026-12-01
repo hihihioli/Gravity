@@ -16,7 +16,7 @@ use winit::dpi::PhysicalSize;
 use winit::window::Window;
 use crate::PHYSICS_STEP;
 
-const NUM_BODIES: u32 = 601;
+const NUM_BODIES: u32 = 12000;
 
 pub struct GpuState {
     // This is controlled by wgpu
@@ -57,8 +57,7 @@ impl GpuState {
             })
             .await
             .unwrap(); // this represents the underlying gpu and driver
-        let mut limits = adapter.limits();
-        limits.max_texture_dimension_2d = 16384;
+        let limits = adapter.limits();
 
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
@@ -170,6 +169,12 @@ impl GpuState {
             });
             cpass.set_bind_group(0, &self.compute_resources.uniform_bind_group, &[]);
             cpass.set_bind_group(1, &self.compute_resources.body_bind_group, &[]);
+
+            //init accel if first frame
+            if self.compute_resources.shader_params.frame_count == 0 {
+                cpass.set_pipeline(&self.compute_resources.gravity_pipeline);
+                cpass.dispatch_workgroups(NUM_BODIES.div_ceil(128), 1, 1);
+            }
 
             //loop here for multiple substeps
              for _ in 0..num_computations.unsigned_abs() {
