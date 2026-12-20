@@ -93,7 +93,7 @@ impl ApplicationHandler for App {
                 }
                 if self.display_time <= 0.0 {
                     gpu.window
-                        .set_title(format!("Ray Tracer: {:.4} ms", self.avg_fps).as_str());
+                        .set_title(format!("Frame time: {:.4} ms", self.avg_fps).as_str());
                     self.display_time = 1000.0;
                     self.num = 0;
                 }

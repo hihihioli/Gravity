@@ -164,7 +164,7 @@ impl GpuState {
 
         {
             let mut cpass = encoder.begin_compute_pass(&ComputePassDescriptor {
-                label: Some("Ray Tracing Pass"),
+                label: Some("Compute Pass"),
                 timestamp_writes: None,
             });
             cpass.set_bind_group(0, &self.compute_resources.uniform_bind_group, &[]);

@@ -35,7 +35,7 @@ impl Bodies {
     pub fn start_data(num_bodies: u32) -> Self {
         let mut start_data = vec![];
         let r_min = 0.0f32;
-        let r_max = 10.0f32;
+        let r_max = 1.0f32;
 
         let mut rng = rand::rng();
         for _ in 0..num_bodies {

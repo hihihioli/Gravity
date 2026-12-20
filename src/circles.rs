@@ -10,7 +10,6 @@ pub struct Circle {
     old_position: [f32;2],
     radius: f32,
     color: u32,
-    _padding: [u32;2],
 }
 
 impl Circle {
