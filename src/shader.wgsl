@@ -1,19 +1,16 @@
-struct Circle {
-    position: vec2f,
-    old_position: vec2f,
-    radius: f32,
-    color: u32,
-}
-
 struct Uniforms {
     dimensions: vec2f,
     cam_center: vec2f,
     cam_zoom: f32,
     alpha: f32,
+    r_mul: f32,
 }
 
-@group(0) @binding(0) var<storage, read> circles: array<Circle>;
-@group(0) @binding(1) var<uniform> uniforms: Uniforms;
+@group(0) @binding(0) var<storage, read> old_positions: array<vec2f>;
+@group(0) @binding(1) var<storage, read> positions: array<vec2f>;
+@group(0) @binding(2) var<storage, read> radii: array<f32>;
+@group(0) @binding(3) var<storage, read> colors: array<vec4f>;
+@group(0) @binding(4) var<uniform> uniforms: Uniforms;
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -23,17 +20,18 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_id: u32) -> VertexOutput {
-    let circle = circles[instance_id];
-
-    let radius: f32 = circle.radius;
+    let old_position = old_positions[instance_id];
+    let position = positions[instance_id];
+    let radius = radii[instance_id] * uniforms.r_mul;
+    let color = colors[instance_id];
 
     let offset = VERTICES[vertex_index] * radius;
-    let world = mix(circle.old_position, circle.position, uniforms.alpha) + offset;
+    let world = mix(old_position, position, uniforms.alpha) + offset;
     let ndc: vec2f = world_to_ndc(world, uniforms.cam_center, uniforms.cam_zoom, uniforms.dimensions);
 
     var out: VertexOutput;
     out.clip_position = vec4f(ndc, 0.0, 1.0);
-    out.color = unpack4x8unorm(circle.color);
+    out.color = color;
     out.local_space = VERTICES[vertex_index];
 
     return out;

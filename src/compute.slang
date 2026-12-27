@@ -1,3 +1,5 @@
+static const int threads = 128;
+
 struct Scene {
     ConstantBuffer<Uniforms> uniforms;
 }
@@ -8,11 +10,12 @@ struct Bodies {
     RWStructuredBuffer<float2> accelerations;
     RWStructuredBuffer<float4> colors;
     RWStructuredBuffer<float> radii;
-    RWStructuredBuffer<Circle> circles;
+    RWStructuredBuffer<float2> old_positions;
     RWStructuredBuffer<float2> positions;
 }
 
 struct Uniforms {
+    float2 center_mass;
     uint frame_count;
     float dt;
     uint num_bodies;
@@ -23,24 +26,40 @@ ParameterBlock<Scene> scene;
 ParameterBlock<Bodies> bodies;
 
 [shader("compute")]
-[numthreads(128)]
+[numthreads(threads)]
 void update_position(uint3 threadId: SV_DispatchThreadID) {
     if (threadId.x >= scene.uniforms.num_bodies) {
         return;
     }
 
-     Circle circle = bodies.circles[threadId.x];
-     circle.old_position = bodies.positions[threadId.x];
-     bodies.circles[threadId.x] = circle;
+     bodies.old_positions[threadId.x] = bodies.positions[threadId.x];
 
      bodies.positions[threadId.x] +=
         bodies.velocities[threadId.x] * scene.uniforms.dt +
         0.5 * bodies.accelerations[threadId.x] * scene.uniforms.dt * scene.uniforms.dt;
 }
 
+[shader("compute")]
+[numthreads(threads)]
+void init_velocity(uint3 threadId: SV_DispatchThreadID) {
+    if (threadId.x >= scene.uniforms.num_bodies) {
+        return;
+    }
+    let position = bodies.positions[threadId.x];
+    let acceleration = bodies.accelerations[threadId.x];
+
+    let diff = scene.uniforms.center_mass - position;
+    let r = length(diff);
+    let diff_unit = (diff)/r;
+    let a_radial = dot(acceleration,diff_unit);
+    let velocity = sqrt(max(a_radial*r,0));
+
+    bodies.velocities[threadId.x] = float2(diff_unit.y,-diff_unit.x) * velocity;
+}
+
 
 [shader("compute")]
-[numthreads(128)]
+[numthreads(threads)]
 void update_acceleration(uint3 threadId: SV_DispatchThreadID) {
     if (threadId.x >= scene.uniforms.num_bodies) {
         return;
@@ -63,20 +82,4 @@ void update_acceleration(uint3 threadId: SV_DispatchThreadID) {
     (bodies.accelerations[threadId.x] + acceleration_sum)/2 * scene.uniforms.dt;
 
     bodies.accelerations[threadId.x] = acceleration_sum;
-
-
-    Circle circle = bodies.circles[threadId.x];
-    circle.color = packUnorm4x8(bodies.colors[threadId.x]);
-    circle.radius = bodies.radii[threadId.x];
-    circle.position = my_position;
-
-    bodies.circles[threadId.x] = circle;
 }
-
-struct Circle {
-    float2 position;
-    float2 old_position;
-    float radius;
-    uint color;
-}
-

@@ -8,6 +8,7 @@ use wgpu::{
     ShaderStages, TextureFormat, VertexState, include_wgsl,
 };
 use winit::dpi::PhysicalSize;
+use crate::body::BodiesBuffers;
 
 pub struct ShaderResources {
     pub pipeline: RenderPipeline,
@@ -15,13 +16,14 @@ pub struct ShaderResources {
     pub bind_group_layout: BindGroupLayout,
     pub uniforms: Uniforms,
     pub uniforms_buffer: Buffer,
+    pub r_mul: f32,
 }
 
 impl ShaderResources {
     pub fn new(
         device: &Device,
         format: TextureFormat,
-        circle_buffer: &Buffer,
+        bodies_buffers: &BodiesBuffers,
         camera: &Camera,
         size: PhysicalSize<u32>,
     ) -> Self {
@@ -51,6 +53,36 @@ impl ShaderResources {
                     binding: 1,
                     visibility: ShaderStages::VERTEX,
                     ty: BindingType::Buffer {
+                        ty: BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::VERTEX,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: ShaderStages::VERTEX,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: ShaderStages::VERTEX,
+                    ty: BindingType::Buffer {
                         ty: BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
@@ -60,20 +92,7 @@ impl ShaderResources {
             ],
         });
 
-        let bind_group = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("Shader Bind Group"),
-            layout: &bind_group_layout,
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: circle_buffer.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: uniforms_buffer.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = Self::create_bind_group(&bodies_buffers, device, &bind_group_layout, &uniforms_buffer);
 
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("Shader Pipeline Layout"),
@@ -113,11 +132,41 @@ impl ShaderResources {
             bind_group_layout,
             uniforms,
             uniforms_buffer,
+            r_mul: 0.0,
         }
     }
 
     pub fn update_uniform_buffer(&mut self, queue: &Queue) {
         queue.write_buffer(&self.uniforms_buffer, 0, cast_slice(&[self.uniforms]))
+    }
+
+    pub fn create_bind_group(bodies_buffers: &BodiesBuffers, device: &Device, bind_group_layout: &BindGroupLayout, uniforms_buffer: &Buffer) -> BindGroup {
+        device.create_bind_group(&BindGroupDescriptor {
+            label: Some("Shader Bind Group"),
+            layout: &bind_group_layout,
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: bodies_buffers.old_position.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: bodies_buffers.position.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: bodies_buffers.radius.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 3,
+                    resource: bodies_buffers.color.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 4,
+                    resource: uniforms_buffer.as_entire_binding(),
+                },
+            ],
+        })
     }
 }
 
@@ -128,7 +177,8 @@ pub struct Uniforms {
     cam_center: [f32; 2],
     cam_zoom: f32,
     alpha: f32,
-    _padding: [u32; 2],
+    r_mul: f32,
+    _padding: u32,
 }
 
 impl Uniforms {
@@ -138,14 +188,16 @@ impl Uniforms {
             cam_center: cam.center.into(),
             cam_zoom: cam.zoom,
             alpha: 0.0,
-            _padding: [0, 0],
+            r_mul: 0.0,
+            _padding: 0,
         }
     }
 
-    pub fn update(&mut self, cam: &Camera, dimensions: PhysicalSize<u32>, alpha: f32) {
+    pub fn update(&mut self, cam: &Camera, dimensions: PhysicalSize<u32>, alpha: f32, r_mul: f32) {
         self.cam_center = cam.center.into();
         self.cam_zoom = cam.zoom;
         self.dimensions = dimensions.into();
         self.alpha = alpha;
+        self.r_mul = r_mul.exp2();
     }
 }

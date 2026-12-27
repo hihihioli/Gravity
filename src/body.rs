@@ -3,7 +3,7 @@ use bytemuck::cast_slice;
 use glam::Vec2;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{Buffer, BufferUsages, Color, Device};
-use rand::{Rng, RngExt};
+use rand::RngExt;
 
 pub struct Body {
     pub mass: f32,
@@ -34,11 +34,21 @@ pub struct Bodies {
 impl Bodies {
     pub fn start_data(num_bodies: u32) -> Self {
         let mut start_data = vec![];
-        let r_min = 0.0f32;
+        let r_min = 0.02f32;
         let r_max = 1.0f32;
 
         let mut rng = rand::rng();
-        for _ in 0..num_bodies {
+
+        start_data.push(Body {
+            mass: 0.1,
+            position: Vec2::ZERO,
+            velocity: Vec2::ZERO,
+            acceleration: Vec2::ZERO,
+            color: Color::WHITE,
+            radius: 0.03,
+        });
+
+        for _ in 1..num_bodies {
             let theta = rng.random_range(0.0..2.0 * PI);
             let u = rng.random_range(0.0..1.0);
 
@@ -52,14 +62,14 @@ impl Bodies {
 
             start_data.push(
                 Body {
-                    mass: 3.00274e-5,
+                    mass: 3.00274e-6,
                     position,
                     velocity: Vec2::ZERO,
                     acceleration: Vec2::ZERO,
                     color: Color {
                         r: 1.0,
-                        g: rng.random_range(0.6..1.0),
-                        b: rng.random_range(0.2..0.7),
+                        g: 0.7,
+                        b: 0.2,
                         a: 1.0,
                     },
                     radius: 0.01,
@@ -67,53 +77,27 @@ impl Bodies {
             );
         }
 
-        let mut start_bodies = Bodies {
+        let start_bodies = Bodies {
             bodies: start_data,
         };
 
-
-        for body in &mut start_bodies.bodies {
-            let radial = body.position;
-            let r = radial.length();
-            let radial_unit = radial / r;
-
-            //let relative_acceleration = body.acceleration - star.acceleration;
-            //let inward_acceleration = -relative_acceleration.dot(radial_unit);
-
-            //let speed = (r * inward_acceleration.max(0.0)).sqrt();
-            let speed = (body.mass * num_bodies as f32 / r).sqrt() * r / r_max;
-
-            let tangent = Vec2::new(-radial_unit.y, radial_unit.x);
-
-            body.velocity = tangent * speed;
-        }
-
         start_bodies
     }
-    pub fn update_accelerations(&mut self) {
-        let num_bodies = self.bodies.len();
-        for i in 0..num_bodies {
-            let mut acceleration_sum = Vec2::ZERO;
-            for j in 0..num_bodies {
-                if i==j {
-                    continue;
-                }
-                let difference = self.bodies[j].position - self.bodies[i].position;
-                let inv_dist = 1.0 / (difference.length_squared() + 0.0001).sqrt();
-                acceleration_sum += self.bodies[j].mass * difference * inv_dist.powi(3);
-            }
-            self.bodies[i].acceleration = acceleration_sum;
-        }
+
+    pub fn center_of_mass(&self) -> Vec2 {
+        let mass_sum: f32 = self.bodies.iter().map(|x| x.mass).sum();
+        self.bodies.iter().map(|x| x.mass * x.position).sum::<Vec2>() / mass_sum
     }
 }
 
 pub struct BodiesBuffers {
-    pub mass_buffer: Buffer,
-    pub position_buffer: Buffer,
-    pub velocity_buffer: Buffer,
-    pub acceleration_buffer: Buffer,
-    pub color_buffer: Buffer,
-    pub radius_buffer: Buffer,
+    pub mass: Buffer,
+    pub position: Buffer,
+    pub old_position: Buffer,
+    pub velocity: Buffer,
+    pub acceleration: Buffer,
+    pub color: Buffer,
+    pub radius: Buffer,
 }
 
 impl BodiesBuffers {
@@ -123,6 +107,7 @@ impl BodiesBuffers {
         let mut velocity_vec = Vec::with_capacity(len);
         let mut acceleration_vec = Vec::with_capacity(len);
         let mut position_vec = Vec::with_capacity(len);
+        let mut old_position_vec = Vec::with_capacity(len);
         let mut color_vec = Vec::with_capacity(len);
         let mut radius_vec = Vec::with_capacity(len);
 
@@ -131,49 +116,55 @@ impl BodiesBuffers {
             velocity_vec.push(body.velocity);
             acceleration_vec.push(body.acceleration);
             position_vec.push(body.position);
+            old_position_vec.push(body.position);
             color_vec.push(color_to_array(body.color));
             radius_vec.push(body.radius);
         }
 
-        let mass_buffer = device.create_buffer_init(&BufferInitDescriptor {
+        let mass = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Mass Buffer"),
             contents: cast_slice(&mass_vec),
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
         });
-        let velocity_buffer = device.create_buffer_init(&BufferInitDescriptor {
+        let velocity = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Velocity Buffer"),
             contents: cast_slice(&velocity_vec),
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
         });
-        let acceleration_buffer = device.create_buffer_init(&BufferInitDescriptor {
+        let acceleration = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Acceleration Buffer"),
             contents: cast_slice(&acceleration_vec),
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
         });
-        let position_buffer = device.create_buffer_init(&BufferInitDescriptor {
+        let position = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Position Buffer"),
             contents: cast_slice(&position_vec),
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
         });
-
-        let color_buffer = device.create_buffer_init(&BufferInitDescriptor {
+        let old_position = device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("Position Buffer"),
+            contents: cast_slice(&old_position_vec),
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+        });
+        let color = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Color Buffer"),
             contents: cast_slice(&color_vec),
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
         });
-        let radius_buffer = device.create_buffer_init(&BufferInitDescriptor {
+        let radius = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Radius Buffer"),
             contents: cast_slice(&radius_vec),
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
         });
 
         Self {
-            mass_buffer,
-            position_buffer,
-            velocity_buffer,
-            acceleration_buffer,
-            color_buffer,
-            radius_buffer,
+            mass,
+            position,
+            old_position,
+            velocity,
+            acceleration,
+            color,
+            radius,
         }
     }
 }

@@ -15,8 +15,7 @@ use wgpu::{
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
 use crate::PHYSICS_STEP;
-
-const NUM_BODIES: u32 = 12000;
+const WORKGROUP_SIZE: u32 = 128;
 
 pub struct GpuState {
     // This is controlled by wgpu
@@ -37,10 +36,15 @@ pub struct GpuState {
     pub camera: Camera,
 
     pub egui_resources: EguiResources,
+
+    pub num_bodies: u32,
+    pub pre_num_bodies: u32,
 }
 
 impl GpuState {
     pub async fn new(window: Arc<Window>) -> Self {
+        let num_bodies = 3000;
+
         // initialize everything
         let size = window.inner_size();
 
@@ -81,11 +85,11 @@ impl GpuState {
         surface.configure(&device, &config);
 
         let camera = Camera::new(Vec2::new(size.width as f32, size.height as f32));
-        let compute_resources = ComputeResources::new(&device, NUM_BODIES);
+        let compute_resources = ComputeResources::new(&device, num_bodies);
         let shader_resources = ShaderResources::new(
             &device,
             config.format,
-            &compute_resources.circle_buffer,
+            &compute_resources.bodies_buffers,
             &camera,
             size,
         );
@@ -104,6 +108,8 @@ impl GpuState {
             shader_resources,
             camera,
             egui_resources,
+            num_bodies,
+            pre_num_bodies: num_bodies,
         }
     }
 
@@ -117,7 +123,7 @@ impl GpuState {
         self.config.height = size.height;
         self.size = size;
         self.camera.size = Vec2::new(size.width as f32, size.height as f32);
-        self.shader_resources.uniforms.update(&self.camera, size, 0.0);
+        self.shader_resources.uniforms.update(&self.camera, size, 0.0,self.shader_resources.r_mul);
 
         self.configure_surface(); //reconfigure the surface with the new dimensions
         self.window.request_redraw();
@@ -153,7 +159,7 @@ impl GpuState {
         self.compute_resources.update_uniform_buffer(&self.queue);
         self.shader_resources
             .uniforms
-            .update(&self.camera, self.size, alpha);
+            .update(&self.camera, self.size, alpha,self.shader_resources.r_mul);
         self.shader_resources.update_uniform_buffer(&self.queue);
 
         let frame_view = frame.texture.create_view(&TextureViewDescriptor::default());
@@ -170,18 +176,21 @@ impl GpuState {
             cpass.set_bind_group(0, &self.compute_resources.uniform_bind_group, &[]);
             cpass.set_bind_group(1, &self.compute_resources.body_bind_group, &[]);
 
-            //init accel if first frame
+            //init if first frame
             if self.compute_resources.shader_params.frame_count == 0 {
                 cpass.set_pipeline(&self.compute_resources.gravity_pipeline);
-                cpass.dispatch_workgroups(NUM_BODIES.div_ceil(128), 1, 1);
+                cpass.dispatch_workgroups(self.num_bodies.div_ceil(WORKGROUP_SIZE), 1, 1);
+                cpass.set_pipeline(&self.compute_resources.init_pipeline);
+                cpass.dispatch_workgroups(self.num_bodies.div_ceil(WORKGROUP_SIZE), 1, 1);
+
             }
 
             //loop here for multiple substeps
              for _ in 0..num_computations.unsigned_abs() {
                 cpass.set_pipeline(&self.compute_resources.position_pipeline);
-                cpass.dispatch_workgroups(NUM_BODIES.div_ceil(128), 1, 1);
+                cpass.dispatch_workgroups(self.num_bodies.div_ceil(WORKGROUP_SIZE), 1, 1);
                 cpass.set_pipeline(&self.compute_resources.gravity_pipeline);
-                cpass.dispatch_workgroups(NUM_BODIES.div_ceil(128), 1, 1);
+                cpass.dispatch_workgroups(self.num_bodies.div_ceil(WORKGROUP_SIZE), 1, 1);
                 self.compute_resources.shader_params.increment_frame_count();
             }
         }
@@ -206,7 +215,7 @@ impl GpuState {
             rpass.set_pipeline(&self.shader_resources.pipeline);
             rpass.set_bind_group(0, &self.shader_resources.bind_group, &[]);
 
-            rpass.draw(0..6, 0..NUM_BODIES)
+            rpass.draw(0..6, 0..self.num_bodies)
         }
 
         //render egui stuffs
@@ -238,6 +247,28 @@ impl GpuState {
                                 .max(0.0);
 
                         ui.add(egui::Slider::new(timescale, -50.0..=50.0))
+                    });
+                    ui.scope(|ui| {
+                        ui.label("R Scale");
+                        let spacing = ui.spacing();
+                        let value_box_width = spacing.interact_size.x.max(100.0);
+                        ui.spacing_mut().slider_width =
+                            (ui.available_width() - value_box_width - spacing.item_spacing.x)
+                                .max(0.0);
+
+                        ui.add(egui::Slider::new(&mut self.shader_resources.r_mul, -2.0..=2.0))
+                    });
+                    ui.scope(|ui| {
+                        if ui.button("Reset").clicked() {
+                            self.num_bodies = self.pre_num_bodies;
+                            self.compute_resources.reset_bodies(self.num_bodies,&self.device, &mut self.shader_resources);
+                        }
+                        ui.add(
+                            egui::DragValue::new(&mut self.pre_num_bodies)
+                                .speed(15.0)
+                                .range(0..=1_000_000)
+                                .suffix(" Bodies"),
+                        );
                     });
                 });
         });
