@@ -265,7 +265,7 @@ impl GpuState {
                         }
                         ui.add(
                             egui::DragValue::new(&mut self.pre_num_bodies)
-                                .speed(15.0)
+                                .speed(40.0)
                                 .range(0..=1_000_000)
                                 .suffix(" Bodies"),
                         );

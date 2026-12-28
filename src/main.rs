@@ -11,7 +11,7 @@ use app::App;
 use winit::event_loop::{ControlFlow, EventLoop};
 
 pub const PHYSICS_STEP: f32 = 1.0 / 80.0;
-pub const EPSILON: f32 = 0.05;
+pub const EPSILON: f32 = 0.1;
 
 fn main() {
     let event_loop = EventLoop::new().unwrap();
