@@ -15,7 +15,7 @@ use wgpu::{
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
 use crate::PHYSICS_STEP;
-const WORKGROUP_SIZE: u32 = 128;
+const WORKGROUP_SIZE: u32 = 512;
 
 pub struct GpuState {
     // This is controlled by wgpu
@@ -129,7 +129,7 @@ impl GpuState {
         self.window.request_redraw();
     }
 
-    pub fn render(&mut self, num_computations: i32, timescale: &mut f32, frame_dt: f32, alpha: f32) {
+    pub fn render(&mut self, num_computations: i32, timescale: &mut f32, avg_fps: f32, alpha: f32) {
         let frame = match self.surface.get_current_texture() {
             Success(frame) => frame,      //the frame
             Timeout | Occluded => return, // try again later
@@ -221,7 +221,7 @@ impl GpuState {
         //render egui stuffs
         let raw_input = self.egui_resources.state.take_egui_input(&self.window);
         let mut full_output = self.egui_resources.context.run_ui(raw_input, |ui| {
-            egui::Window::new(format!("{:.2} FPS", 1.0 / frame_dt))
+            egui::Window::new(format!("{:.2} FPS", avg_fps))
                 .id(egui::Id::unique("window1"))
                 .default_pos([16.0, 16.0])
                 .default_size([400.0, 300.0])

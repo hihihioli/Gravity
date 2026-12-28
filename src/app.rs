@@ -18,7 +18,8 @@ pub struct App {
     gpu: Option<GpuState>,
     input: Input,
     instant: Instant,
-    avg_fps: f64,
+    avg_frame_time_ms: f64,
+    avg_fps: f32,
     num: u64,
     display_time: f64,
     accumulator: f32,
@@ -31,6 +32,7 @@ impl App {
             gpu: None,
             input: Input::new(),
             instant: Instant::now(),
+            avg_frame_time_ms: 0.0,
             avg_fps: 0.0,
             num: 0,
             display_time: 0.0,
@@ -87,26 +89,27 @@ impl ApplicationHandler for App {
 
                 let frame_time = elapsed.as_secs_f64() * 1000.0;
                 if frame_time != 0.0 {
-                    self.avg_fps = self.avg_fps * (self.num as f64 / (self.num as f64 + 1.0));
-                    self.avg_fps += frame_time / (self.num as f64 + 1.0);
+                    self.avg_frame_time_ms = self.avg_frame_time_ms * (self.num as f64 / (self.num as f64 + 1.0));
+                    self.avg_frame_time_ms += frame_time / (self.num as f64 + 1.0);
                     self.num += 1;
                 }
                 if self.display_time <= 0.0 {
                     gpu.window
-                        .set_title(format!("Frame time: {:.4} ms", self.avg_fps).as_str());
+                        .set_title(format!("Frame time: {:.4} ms", self.avg_frame_time_ms).as_str());
                     self.display_time = 1000.0;
                     self.num = 0;
+                    self.avg_fps = 1000.0 / self.avg_frame_time_ms as f32;
                 }
                 self.display_time -= frame_time;
                 self.instant = Instant::now();
 
                 self.input.update_camera(&mut gpu.camera);
 
-                let dt = elapsed.as_secs_f32().min(0.2);
+                let dt = elapsed.as_secs_f32().min(0.1);
                 self.accumulator += dt * self.timescale;
                 let num_computations = (self.accumulator/PHYSICS_STEP).trunc() as i32;
                 self.accumulator -= num_computations as f32 * PHYSICS_STEP;
-                gpu.render(num_computations, &mut self.timescale, elapsed.as_secs_f32(), self.accumulator.abs() / PHYSICS_STEP);
+                gpu.render(num_computations, &mut self.timescale, self.avg_fps, self.accumulator.abs() / PHYSICS_STEP);
                 self.input.reset();
             }
             WindowEvent::KeyboardInput {

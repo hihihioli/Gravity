@@ -1,4 +1,6 @@
-static const int threads = 128;
+static const int TILE_SIZE = 512;
+
+groupshared float3 sharedTile[TILE_SIZE];
 
 struct Scene {
     ConstantBuffer<Uniforms> uniforms;
@@ -26,7 +28,7 @@ ParameterBlock<Scene> scene;
 ParameterBlock<Bodies> bodies;
 
 [shader("compute")]
-[numthreads(threads)]
+[numthreads(TILE_SIZE)]
 void update_position(uint3 threadId: SV_DispatchThreadID) {
     if (threadId.x >= scene.uniforms.num_bodies) {
         return;
@@ -40,7 +42,7 @@ void update_position(uint3 threadId: SV_DispatchThreadID) {
 }
 
 [shader("compute")]
-[numthreads(threads)]
+[numthreads(TILE_SIZE)]
 void init_velocity(uint3 threadId: SV_DispatchThreadID) {
     if (threadId.x >= scene.uniforms.num_bodies) {
         return;
@@ -59,27 +61,55 @@ void init_velocity(uint3 threadId: SV_DispatchThreadID) {
 
 
 [shader("compute")]
-[numthreads(threads)]
-void update_acceleration(uint3 threadId: SV_DispatchThreadID) {
-    if (threadId.x >= scene.uniforms.num_bodies) {
+[numthreads(TILE_SIZE)]
+void update_acceleration(uint3 globalThreadId: SV_DispatchThreadID, uint3 localThreadId: SV_GroupThreadID) {
+    int body_count = scene.uniforms.num_bodies;
+    //save my position
+    float2 my_position = (globalThreadId.x < body_count) ? bodies.positions[globalThreadId.x] : float2(0);
+
+    float2 acceleration_sum = 0;
+
+    int num_tiles = (body_count + TILE_SIZE - 1) / TILE_SIZE; //Ceiling division for total tiles needed
+    //go through each tile as a workgroup
+    for (int tile = 0; tile < num_tiles; tile++) {
+        int loadId = tile * TILE_SIZE + localThreadId.x; //which index to load for the group
+
+        if (loadId < body_count) {
+            // load the piece into the tile
+            sharedTile[localThreadId.x] = float3(bodies.positions[loadId],bodies.masses[loadId]);
+        } else {
+            // we are out of bounds so make up some data
+            sharedTile[localThreadId.x] = float3(0);
+        }
+
+        GroupMemoryBarrierWithGroupSync(); // wait until even the slow threads finish their part
+
+        //loop through this section of data
+        if (globalThreadId.x < body_count) {
+            // since the mass of out of bounds particles is 0, we can use them
+            for (int i = 0; i < TILE_SIZE; i++) {
+                //get the goods
+                float3 other = sharedTile[i];
+                //do the calc
+                accelCalc(acceleration_sum, my_position, other.xy, other.z);
+            }
+        }
+
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    if (globalThreadId.x >= body_count) {
         return;
     }
-
-    //New positions have already been calculated
-    float2 my_position = bodies.positions[threadId.x];
-
-    //Get new accelerations
-    float2 acceleration_sum = 0;
-    for (int i = 0; i < scene.uniforms.num_bodies; i++) {
-        float2 difference = bodies.positions[i] - my_position;
-        float inv_dist = rsqrt(dot(difference,difference)+scene.uniforms.epsilon_squared);
-        acceleration_sum += bodies.masses[i] * difference * inv_dist * inv_dist * inv_dist;
-    }
-
-
     //Calculate new velocities
-    bodies.velocities[threadId.x] = bodies.velocities[threadId.x] +
-    (bodies.accelerations[threadId.x] + acceleration_sum)/2 * scene.uniforms.dt;
+    bodies.velocities[globalThreadId.x] = bodies.velocities[globalThreadId.x] +
+    (bodies.accelerations[globalThreadId.x] + acceleration_sum)/2 * scene.uniforms.dt;
 
-    bodies.accelerations[threadId.x] = acceleration_sum;
+    bodies.accelerations[globalThreadId.x] = acceleration_sum;
+}
+
+void accelCalc(inout float2 accel_sum, float2 apos, float2 bpos, float bmass) {
+    float2 difference = bpos - apos;
+    float inv_dist = rsqrt(dot(difference,difference)+scene.uniforms.epsilon_squared);
+    accel_sum += bmass * difference * inv_dist * inv_dist * inv_dist;
 }

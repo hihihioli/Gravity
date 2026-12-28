@@ -62,7 +62,7 @@ impl Bodies {
 
             start_data.push(
                 Body {
-                    mass: 3.00274e-6,
+                    mass: 0.01/num_bodies as f32,
                     position,
                     velocity: Vec2::ZERO,
                     acceleration: Vec2::ZERO,
