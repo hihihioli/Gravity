@@ -34,13 +34,13 @@ pub struct Bodies {
 impl Bodies {
     pub fn start_data(num_bodies: u32) -> Self {
         let mut start_data = vec![];
-        let r_min = 0.02f32;
-        let r_max = 1.0f32;
+        //let r_min = 0.02f32;
+        //let r_max = 1.0f32;
 
         let mut rng = rand::rng();
 
         start_data.push(Body {
-            mass: 0.1,
+            mass: 0.3,
             position: Vec2::ZERO,
             velocity: Vec2::ZERO,
             acceleration: Vec2::ZERO,
@@ -50,10 +50,14 @@ impl Bodies {
 
         for _ in 1..num_bodies {
             let theta = rng.random_range(0.0..2.0 * PI);
-            let u = rng.random_range(0.0..1.0);
+            let u1:f32 = rng.random_range(0.0..1.0);
+            let u2:f32 = rng.random_range(0.0..1.0);
+
 
             // Uniform distribution by area
-            let r = (r_min.powi(2) + u * (r_max.powi(2) - r_min.powi(2))).sqrt();
+            //let r = (r_min.powi(2) + u * (r_max.powi(2) - r_min.powi(2))).sqrt();
+            let r = 0.5*(u1*u2).ln();
+
 
             let position = Vec2::new(
                 r * theta.cos(),
@@ -62,7 +66,7 @@ impl Bodies {
 
             start_data.push(
                 Body {
-                    mass: 0.01/num_bodies as f32,
+                    mass: 0.1/num_bodies as f32,
                     position,
                     velocity: Vec2::ZERO,
                     acceleration: Vec2::ZERO,

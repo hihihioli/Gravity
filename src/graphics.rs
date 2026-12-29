@@ -43,7 +43,7 @@ pub struct GpuState {
 
 impl GpuState {
     pub async fn new(window: Arc<Window>) -> Self {
-        let num_bodies = 3000;
+        let num_bodies = 16000;
 
         // initialize everything
         let size = window.inner_size();

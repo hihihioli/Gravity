@@ -56,7 +56,9 @@ void init_velocity(uint3 threadId: SV_DispatchThreadID) {
     let a_radial = dot(acceleration,diff_unit);
     let velocity = sqrt(max(a_radial*r,0));
 
-    bodies.velocities[threadId.x] = float2(diff_unit.y,-diff_unit.x) * velocity;
+    Random random = Random(threadId.x);
+
+    bodies.velocities[threadId.x] = float2(diff_unit.y,-diff_unit.x) * velocity * (2*(random.random()-0.5) * 0.04 + 1);
 }
 
 
@@ -112,4 +114,17 @@ void accelCalc(inout float2 accel_sum, float2 apos, float2 bpos, float bmass) {
     float2 difference = bpos - apos;
     float inv_dist = rsqrt(dot(difference,difference)+scene.uniforms.epsilon_squared);
     accel_sum += bmass * difference * inv_dist * inv_dist * inv_dist;
+}
+
+
+struct Random {
+    uint state;
+
+    [mutating] float random() {
+        this.state = (this.state * uint(747796405)) + uint(2891336453);
+        uint result = ((this.state >> ((this.state >> 28) + 4)) ^ this.state) * 277803737;
+        result = (result >> 22) ^ result;
+
+        return float(result)/(4294967296.0); // 32 bit integer total possible values
+    }
 }
